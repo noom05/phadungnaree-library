@@ -1,0 +1,6 @@
+streamlit
+python-dotenv
+langchain-chroma
+langchain-core
+langchain-google-genai
+chromadb
