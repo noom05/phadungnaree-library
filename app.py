@@ -1,4 +1,5 @@
 import os
+from collections import defaultdict
 from datetime import datetime
 import streamlit as st
 from dotenv import load_dotenv
@@ -14,53 +15,132 @@ WEB_DOCS_DIR = "./web_docs"
 
 st.set_page_config(
     page_title="ห้องสมุดออนไลน์โรงเรียนผดุงนารี",
-    page_icon="📚",
     layout="wide",
 )
 
 st.markdown(
     """
     <style>
+    .stApp {
+        background-color: #090D16;
+        color: #E6EEF8;
+    }
     .block-container {
-        padding-top: 1.6rem;
-        padding-bottom: 5rem;
+        padding-top: 1.5rem;
+        padding-bottom: 5.5rem;
     }
-    .hero-banner {
-        padding: 1rem 1.25rem;
+    [data-testid="stHeader"] {
+        background-color: #090D16 !important;
+    }
+    [data-testid="stBottom"],
+    [data-testid="stBottom"] > div,
+    [data-testid="stChatInput"] {
+        background-color: #090D16 !important;
+    }
+    [data-testid="stChatInput"] > div {
+        background-color: #0E1729 !important;
+        border: 1px solid #1E3A8A !important;
+        border-radius: 12px !important;
+        color: #E6EEF8 !important;
+    }
+    [data-testid="stChatInput"] textarea {
+        color: #E6EEF8 !important;
+    }
+    .library-banner {
+        padding: 1.2rem 1.5rem;
         border-radius: 12px;
-        border: 1px solid rgba(150, 160, 180, 0.25);
-        background: rgba(150, 160, 180, 0.06);
-        margin-bottom: 1rem;
+        border: 1px solid #1B3058;
+        border-left: 6px solid #1D4ED8;
+        background: linear-gradient(120deg, #0B1426 0%, #101E38 65%, #090D16 100%);
+        margin-bottom: 1.1rem;
     }
-    .hero-title {
+    .library-title {
         font-size: 1.6rem;
         font-weight: 700;
+        color: #F0F6FC;
         margin: 0;
     }
-    .hero-sub {
-        font-size: 0.92rem;
-        opacity: 0.85;
-        margin-top: 0.25rem;
+    .library-sub {
+        font-size: 0.94rem;
+        color: #9BB8DC;
+        margin-top: 0.3rem;
+    }
+    [data-testid="stSidebar"] {
+        background-color: #0A1120 !important;
+        border-right: 1px solid #162847;
+    }
+    [data-testid="stSidebar"] * {
+        color: #DCE8F7;
+    }
+    [data-testid="stSidebar"] [data-baseweb="select"] > div {
+        background-color: #0E1729 !important;
+        color: #E6EEF8 !important;
+        border-color: #1E3A8A !important;
+    }
+    [data-testid="stExpander"] summary {
+        background-color: #0E1729 !important;
+        color: #E6EEF8 !important;
+        border-radius: 10px !important;
+    }
+    [data-testid="stExpander"] details {
+        background-color: #0B1322 !important;
+        border: 1px solid #192E54 !important;
+        border-radius: 10px !important;
+    }
+    [data-testid="stVerticalBlockBorderWrapper"] {
+        background-color: #0E1729;
+        border-color: #192E54 !important;
+        border-radius: 10px !important;
+    }
+    [data-testid="stMetric"] {
+        background-color: #0E1729;
+        border: 1px solid #192E54;
+        border-top: 3px solid #1D4ED8;
+        border-radius: 10px;
+        padding: 0.75rem 1rem;
+    }
+    [data-testid="stMetricLabel"] {
+        color: #9BB8DC !important;
+    }
+    [data-testid="stMetricValue"] {
+        color: #F0F6FC !important;
+    }
+    .stButton > button,
+    .stDownloadButton > button {
+        background-color: #11203B;
+        color: #E6EEF8;
+        border: 1px solid #1E3A8A;
+        border-radius: 8px;
+        font-weight: 500;
+    }
+    .stButton > button:hover,
+    .stDownloadButton > button:hover {
+        background-color: #1D4ED8;
+        color: #FFFFFF;
+        border-color: #2563EB;
+    }
+    .stTabs [aria-selected="true"] {
+        color: #93C5FD !important;
+        border-bottom-color: #1D4ED8 !important;
+        font-weight: 600;
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
-
 CATEGORIZED_QUESTIONS = {
-    "📖 วิชาการและหลักสูตร": [
+    "วิชาการและหลักสูตร": [
         "มีทั้งหมดกี่กลุ่มสาระ",
         "โครงสร้างหลักสูตรและเวลาเรียนเป็นอย่างไร",
         "เกณฑ์การวัดและประเมินผลการเรียนมีอะไรบ้าง",
     ],
-    "🏫 ระเบียบและสัญลักษณ์": [
+    "ระเบียบและสัญลักษณ์": [
         "เพลงมาร์ชประจำโรงเรียน",
         "กฎระเบียบการแต่งกายของนักเรียน",
         "เวลาเข้าเรียนและเลิกเรียน",
     ],
-    "🔎 ข่าวและขอบเขตข้อมูล": [
+    "ข่าวและขอบเขตข้อมูล": [
         "งานประกวดโปงลาง",
-        
     ],
 }
 
@@ -90,11 +170,18 @@ def get_web_files(web_dir: str = WEB_DOCS_DIR) -> list[str]:
     return sorted([f for f in os.listdir(web_dir) if f.lower().endswith(".txt")])
 
 
-def load_web_context(max_per_file: int = 8000, max_total: int = 16000) -> list[tuple[str, str]]:
+def load_web_context(
+    question: str = "",
+    max_per_file: int = 8000,
+    max_total: int = 16000,
+) -> list[tuple[str, str]]:
     if not os.path.exists(WEB_DOCS_DIR):
         return []
-    items = []
-    total_used = 0
+
+    q_lower = question.lower().strip()
+    q_tokens = [tok for tok in q_lower.replace("?", " ").split() if len(tok) >= 2]
+
+    prepared: list[tuple[int, str, str]] = []
     for fname in get_web_files(WEB_DOCS_DIR):
         fpath = os.path.join(WEB_DOCS_DIR, fname)
         with open(fpath, "r", encoding="utf-8") as f:
@@ -102,6 +189,16 @@ def load_web_context(max_per_file: int = 8000, max_total: int = 16000) -> list[t
             cleaned = clean_ocr_lines(raw) if "ที่มา: รูปภาพ" in raw else raw
         if not cleaned:
             continue
+
+        haystack = f"{fname.lower()} {cleaned.lower()}"
+        score = sum(haystack.count(tok) for tok in q_tokens)
+        prepared.append((score, fname, cleaned))
+
+    prepared.sort(key=lambda item: (-item[0], item[1]))
+
+    items: list[tuple[str, str]] = []
+    total_used = 0
+    for _, fname, cleaned in prepared:
         remaining = max_total - total_used
         if remaining <= 0:
             break
@@ -111,6 +208,32 @@ def load_web_context(max_per_file: int = 8000, max_total: int = 16000) -> list[t
     return items
 
 
+def format_reference_bar(
+    cleaned_docs: list[tuple[str, int, str]],
+    web_items: list[tuple[str, str]],
+) -> str:
+    pages_by_file: dict[str, set[int]] = defaultdict(set)
+    for text, page_num, source_name in cleaned_docs:
+        if text:
+            pages_by_file[source_name].add(page_num)
+
+    parts: list[str] = []
+    for doc_name in sorted(pages_by_file.keys()):
+        sorted_pages = sorted(pages_by_file[doc_name])
+        pages_label = ", ".join(str(p) for p in sorted_pages)
+        parts.append(f"**{doc_name}** (หน้า {pages_label})")
+
+    if web_items:
+        web_names = sorted({fname for fname, _ in web_items if fname})
+        if web_names:
+            parts.append(f"**ข้อมูลเสริม:** {', '.join(web_names)}")
+
+    if not parts:
+        return ""
+
+    return "\n\n---\n**อ้างอิง:** " + " · ".join(parts)
+
+
 def build_chat_markdown(messages: list[dict]) -> str:
     lines = [
         "# บันทึกการค้นหาจากห้องสมุดออนไลน์โรงเรียนผดุงนารี",
@@ -118,7 +241,7 @@ def build_chat_markdown(messages: list[dict]) -> str:
         "",
     ]
     for msg in messages:
-        role_label = "👤 ผู้ใช้" if msg["role"] == "user" else "🤖 บรรณารักษ์ AI"
+        role_label = "ผู้ใช้" if msg["role"] == "user" else "ผู้ช่วยห้องสมุด"
         lines.append(f"### {role_label}")
         lines.append(msg["content"])
         lines.append("")
@@ -132,7 +255,7 @@ def load_rag_components():
         persist_directory="./chroma_db",
         embedding_function=embeddings,
     )
-    llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0)
+    llm = ChatGoogleGenerativeAI(model="gemini-3.5-flash-lite", temperature=0.35)
     return vectorstore, llm
 
 
@@ -173,28 +296,41 @@ def generate_response(
         if text
     ])
 
-    web_items = load_web_context()
+    web_items = (
+        load_web_context(question=question)
+        if selected_file == "ทุกเล่มในห้องสมุด"
+        else []
+    )
     if web_items:
         web_block = "\n\n".join([
             f"[ข้อมูลเสริมจากไฟล์: {fname}]\n{w_text}" for fname, w_text in web_items
         ])
         context_text = f"{context_text}\n\n{web_block}".strip()
 
-    chain = prompt_template | llm | StrOutputParser()
-    answer = chain.invoke({"context": context_text, "question": question}).strip()
+    scope_note = (
+        "ทุกแหล่งข้อมูลในห้องสมุด (คู่มือ PDF และข้อมูลเสริม)"
+        if selected_file == "ทุกเล่มในห้องสมุด"
+        else f"เฉพาะไฟล์คู่มือ '{selected_file}' เท่านั้น"
+    )
 
-    source_pairs = sorted({
-        (source_name, page_num) for text, page_num, source_name in cleaned_docs if text
-    })
-    pdf_refs = [f"{name} หน้า {page}" for name, page in source_pairs]
-    web_refs = [f"ไฟล์เสริม {fname}" for fname, _ in web_items]
-    all_refs = pdf_refs + web_refs
-    source_text = f"\n\n---\n📄 **อ้างอิง:** {', '.join(all_refs)}" if all_refs else ""
+    if not context_text.strip():
+        full_response = f"ขออภัย ไม่พบข้อมูลที่เกี่ยวข้องใน{scope_note}ครับ"
+        st.markdown(full_response)
+        return full_response
+
+    chain = prompt_template | llm | StrOutputParser()
+    answer = chain.invoke({
+        "context": context_text,
+        "question": question,
+        "scope_note": scope_note,
+    }).strip()
+
+    source_text = format_reference_bar(cleaned_docs, web_items)
 
     full_response = answer + source_text
     st.markdown(full_response)
 
-    with st.expander("🔍 ดูข้อความดิบจากคู่มือและไฟล์เสริม"):
+    with st.expander("ดูข้อความดิบจากแหล่งอ้างอิง"):
         if not cleaned_docs and not web_items:
             st.warning("ไม่พบข้อมูลที่ดึงออกมาจากฐานข้อมูล")
         else:
@@ -208,17 +344,31 @@ def generate_response(
     return full_response
 
 
+def set_selected_file(file_name: str) -> None:
+    st.session_state.selected_file = file_name
+    st.session_state.file_selector_box = file_name
+
+
+def sync_from_selectbox() -> None:
+    st.session_state.selected_file = st.session_state.file_selector_box
+
+
 vectorstore, llm = load_rag_components()
 pdf_files = get_library_files()
 web_files = get_web_files()
 
 prompt = ChatPromptTemplate.from_template("""
-คุณคือผู้ช่วยตอบคำถามของโรงเรียนผดุงนารี จงตอบให้ตรงคำถาม กระชับ และชัดเจน โดยอ้างอิงจาก "ข้อมูลอ้างอิง" ด้านล่างนี้เท่านั้น (รวมทั้งคู่มือ PDF และข้อมูลเสริมจากไฟล์ข้อความ/OCR)
-- หากคำถามสั้นหรือใช้คำย่อ/คำไม่ครบ ให้แยกคำสำคัญในคำถาม (เช่น โปงลาง, ประกวด, 100 ปี) แล้วค้นหาเนื้อหาที่เกี่ยวข้องในข้อมูลอ้างอิงทั้งหมดก่อนตอบ
-- ตอบเข้าประเด็นทันที ไม่ต้องเกริ่นยืดเยื้อ หากมีหลายประเด็นให้จัดเป็นหัวข้อหรือ bullet สั้นๆ
-- ข้อมูลจากไฟล์เสริมอาจมาจากการอ่านรูปภาพ (OCR) จึงอาจมีตัวอักษรหรือวรรคตอนเพี้ยนบ้าง ให้จับใจความสำคัญและเรียบเรียงเป็นภาษาไทยที่อ่านเข้าใจง่าย โดยห้ามแต่งข้อมูลที่ไม่มีในบริบท
-- หากในข้อมูลอ้างอิงมีเนื้อหาที่ตรงกับคำถาม แต่ตัวอักษร/สระ/วรรณยุกต์ใน PDF เพี้ยนหรือมีสัญลักษณ์คั่น ให้เรียบเรียงเป็นคำภาษาไทยที่ถูกต้องตามบริบทโดยห้ามแต่งเนื้อเพลงหรือเพิ่มข้อมูลเอง
-- เฉพาะกรณีที่ไม่มีข้อมูลเกี่ยวข้องเลยจริงๆ จึงตอบว่า "ขออภัย ไม่พบข้อมูลดังกล่าวในคลังข้อมูลของโรงเรียนครับ"
+คุณคือผู้ช่วยตอบคำถามประจำ "ห้องสมุดออนไลน์โรงเรียนผดุงนารี" ตอบคำถามของนักเรียน ผู้ปกครอง และครูด้วยภาษาไทยที่เป็นธรรมชาติ ลื่นไหล และเป็นกันเอง แต่ยังคงความสุภาพและน่าเชื่อถือ
+
+ขอบเขตการตอบในรอบนี้: {scope_note}
+
+แนวทางการตอบ:
+- ตอบโดยอ้างอิงจาก "ข้อมูลอ้างอิง" ด้านล่างนี้เท่านั้น และต้องอยู่ภายใต้ขอบเขตการตอบที่กำหนดไว้
+- ห้ามคัดลอกข้อความดิบจากเอกสารหรือไฟล์ OCR มาวางต่อกันทื่อๆ ให้สรุปและเรียบเรียงใหม่เป็นภาษาไทยที่อ่านง่าย เป็นธรรมชาติ เหมือนคนอธิบายให้ฟังจริงๆ
+- หากมีตัวเลข เวลา ระเบียบ ชื่อกิจกรรม หรือเงื่อนไขสำคัญ ให้คงความถูกต้องตรงตาม "ข้อมูลอ้างอิง" ห้ามแต่งหรือเติมข้อเท็จจริงขึ้นมาเอง
+- ถ้าคำถามสั้นหรือคลุมเครือ ให้จับใจความสำคัญแล้วตอบให้ตรงจุดทันที โดยไม่ต้องเกริ่นยืดเยื้อ
+- หากข้อมูลในเอกสารหรือไฟล์ OCR มีตัวอักษรเพี้ยน เว้นวรรคแปลกๆ หรือมาจากตาราง ให้แปลงให้อ่านเข้าใจง่ายในภาษาไทยปกติ
+- หากในข้อมูลอ้างอิงไม่มีเรื่องที่ถามจริงๆ ให้แจ้งตรงๆ ว่าไม่พบข้อมูลดังกล่าวในขอบเขตที่เลือก ห้ามนำข้อมูลจากไฟล์อื่นหรือแต่งคำตอบขึ้นมาเอง
 
 ข้อมูลอ้างอิง:
 {context}
@@ -229,69 +379,126 @@ prompt = ChatPromptTemplate.from_template("""
 
 if "messages" not in st.session_state:
     st.session_state.messages = []
+if "selected_file" not in st.session_state:
+    st.session_state.selected_file = "ทุกเล่มในห้องสมุด"
+
+file_options = ["ทุกเล่มในห้องสมุด"] + pdf_files
+if st.session_state.selected_file not in file_options:
+    st.session_state.selected_file = "ทุกเล่มในห้องสมุด"
+
+if "file_selector_box" not in st.session_state:
+    st.session_state.file_selector_box = st.session_state.selected_file
 
 with st.sidebar:
-    st.header("🏛️ คลังเอกสาร")
-    selected_file = st.selectbox(
+    st.header("ตั้งค่าห้องสมุด")
+    st.selectbox(
         "ขอบเขตการค้นหา",
-        options=["ทุกเล่มในห้องสมุด"] + pdf_files,
+        options=file_options,
+        key="file_selector_box",
+        on_change=sync_from_selectbox,
     )
 
-    st.subheader("📖 คู่มือ PDF")
-    if not pdf_files:
-        st.info("ยังไม่มีไฟล์ PDF ในโฟลเดอร์ ./docs")
-    else:
-        for fname in pdf_files:
-            fpath = os.path.join(DOCS_DIR, fname)
-            st.markdown(f"- **{fname}**")
-            with open(fpath, "rb") as pdf_file:
-                st.download_button(
-                    label=f"⬇️ ดาวน์โหลด {fname}",
-                    data=pdf_file.read(),
-                    file_name=fname,
-                    mime="application/pdf",
-                    key=f"dl_{fname}",
-                    use_container_width=True,
-                )
-
-    with st.expander("🌐 ข้อมูลเสริมที่เชื่อมต่อ"):
-        if not web_files:
-            st.caption("ยังไม่มีไฟล์เสริมใน ./web_docs")
-        else:
-            st.caption(f"โหลดแล้ว {len(web_files)} ไฟล์จาก ./web_docs")
-            for wname in web_files:
-                st.markdown(f"- `{wname}`")
-
-    with st.expander("⚙️ ตั้งค่าการค้นหาขั้นสูง"):
+    with st.expander("ตั้งค่าการค้นหาขั้นสูง"):
         top_k = st.slider("จำนวนส่วนข้อมูลที่ดึง (k)", min_value=4, max_value=15, value=8)
 
     st.divider()
     if st.session_state.messages:
         st.download_button(
-            label="💾 บันทึกประวัติแชท (.md)",
+            label="บันทึกประวัติแชท (.md)",
             data=build_chat_markdown(st.session_state.messages),
             file_name=f"chat_history_{datetime.now().strftime('%Y%m%d_%H%M')}.md",
             mime="text/markdown",
             use_container_width=True,
         )
-    if st.button("🗑️ ล้างประวัติการสนทนา", use_container_width=True):
+    if st.button("ล้างประวัติการสนทนา", use_container_width=True):
         st.session_state.messages = []
         st.rerun()
 
 st.markdown(
     f"""
-    <div class="hero-banner">
-        <div class="hero-title">📚 ห้องสมุดออนไลน์โรงเรียนผดุงนารี</div>
-        <div class="hero-sub">
-            ค้นหาข้อมูลจากคู่มือโรงเรียน ({len(pdf_files)} เล่ม) และข่าวประกาศเสริม ({len(web_files)} ไฟล์) พร้อมแหล่งอ้างอิง
+    <div class="library-banner">
+        <div class="library-title">ห้องสมุดออนไลน์โรงเรียนผดุงนารี</div>
+        <div class="library-sub">
+            ศูนย์รวมคู่มือนักเรียน ระเบียบ หลักสูตร และข้อมูลเสริมของโรงเรียน พร้อมผู้ช่วยค้นหาคำตอบแบบอ้างอิงแหล่งที่มา
         </div>
     </div>
     """,
     unsafe_allow_html=True,
 )
 
+m1, m2, m3 = st.columns(3)
+m1.metric("คู่มือ PDF ในชั้นหนังสือ", f"{len(pdf_files)} เล่ม")
+m2.metric("ข้อมูลเสริม / OCR", f"{len(web_files)} ไฟล์")
+m3.metric("โหมดการค้นหาปัจจุบัน", st.session_state.selected_file)
+
+st.subheader("ชั้นหนังสือและคลังเอกสาร")
+shelf_tab_pdf, shelf_tab_web = st.tabs(["คู่มือหลัก (PDF)", "ข้อมูลเสริมและข่าวประกาศ (.txt)"])
+
+with shelf_tab_pdf:
+    if not pdf_files:
+        st.info("ยังไม่มีไฟล์ PDF ในโฟลเดอร์ ./docs")
+    else:
+        cols_per_row = 2
+        for start_idx in range(0, len(pdf_files), cols_per_row):
+            row_files = pdf_files[start_idx : start_idx + cols_per_row]
+            cols = st.columns(cols_per_row)
+            for col, fname in zip(cols, row_files):
+                with col:
+                    with st.container(border=True):
+                        is_selected = st.session_state.selected_file == fname
+                        badge = " [กำลังโฟกัสเล่มนี้]" if is_selected else ""
+                        st.markdown(f"**{fname}**{badge}")
+                        fpath = os.path.join(DOCS_DIR, fname)
+                        b1, b2 = st.columns(2)
+                        with b1:
+                            st.button(
+                                "ค้นหาเฉพาะเล่มนี้",
+                                key=f"focus_{fname}",
+                                use_container_width=True,
+                                on_click=set_selected_file,
+                                args=(fname,),
+                            )
+                        with b2:
+                            with open(fpath, "rb") as pdf_file:
+                                st.download_button(
+                                    label="ดาวน์โหลดไฟล์",
+                                    data=pdf_file.read(),
+                                    file_name=fname,
+                                    mime="application/pdf",
+                                    key=f"main_dl_{fname}",
+                                    use_container_width=True,
+                                )
+
+        if st.session_state.selected_file != "ทุกเล่มในห้องสมุด":
+            st.button(
+                "กลับไปค้นหาทุกเล่มในห้องสมุด",
+                key="reset_all_files",
+                on_click=set_selected_file,
+                args=("ทุกเล่มในห้องสมุด",),
+            )
+
+with shelf_tab_web:
+    if not web_files:
+        st.info("ยังไม่มีไฟล์ข้อมูลเสริมในโฟลเดอร์ ./web_docs")
+    else:
+        for wname in web_files:
+            with st.container(border=True):
+                st.markdown(f"**`{wname}`**")
+                wpath = os.path.join(WEB_DOCS_DIR, wname)
+                try:
+                    with open(wpath, "r", encoding="utf-8") as wf:
+                        preview_txt = clean_pdf_text(wf.read())[:260]
+                    if preview_txt:
+                        st.caption(preview_txt + ("..." if len(preview_txt) >= 260 else ""))
+                except Exception:
+                    pass
+
+st.divider()
+
+st.subheader("ผู้ช่วยค้นหาข้อมูลประจำห้องสมุด")
+
 selected_question = None
-with st.expander("💡 คำถามแนะนำตามหมวดหมู่", expanded=len(st.session_state.messages) == 0):
+with st.expander("คำถามแนะนำตามหมวดหมู่", expanded=len(st.session_state.messages) == 0):
     tab_labels = list(CATEGORIZED_QUESTIONS.keys())
     tabs = st.tabs(tab_labels)
     for tab, cat_name in zip(tabs, tab_labels):
@@ -316,13 +523,13 @@ if user_question:
         st.markdown(user_question)
 
     with st.chat_message("assistant"):
-        with st.spinner("กำลังค้นหาคำตอบ..."):
+        with st.spinner("กำลังค้นหาคำตอบจากชั้นหนังสือ..."):
             full_response = generate_response(
                 question=user_question,
                 vectorstore=vectorstore,
                 llm=llm,
                 prompt_template=prompt,
-                selected_file=selected_file,
+                selected_file=st.session_state.selected_file,
                 k=top_k,
             )
 
